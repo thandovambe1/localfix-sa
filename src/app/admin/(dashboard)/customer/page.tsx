@@ -1,405 +1,448 @@
-import Link from "next/link";
-import type { Metadata } from "next";
-import { Stars, Stat, StatusPill } from "@/components/ui";
-import WalletPanel from "@/components/wallet-panel";
-import {
-  getCompletedProfessionals,
-  getCustomer,
-  getInboxMessages,
-  getJobsForCustomer,
-} from "@/lib/queries";
-import { getCustomerSession } from "@/lib/auth";
-import { categoryIcon, categoryName, urgencyLabel } from "@/lib/services";
-import { shortDate, timeAgo, zar } from "@/lib/format";
-import { formatZAR } from "@/lib/commission";
+"use client";
 
-export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "My dashboard", robots: { index: false } };
+import { useCallback, useEffect, useState, Suspense } from "react";
+import { useRouter, useSearchParams, usePathname } from "next/navigation";
+import type { Customer, CustomersResponse, CustomerStatus } from "@/lib/types";
+import CustomerRow from "./CustomerRow";
+import BulkActions from "./BulkActions";
+import AddCustomerModal from "./AddCustomerModal";
 
-export default async function CustomerDashboard({
-  searchParams,
-}: {
-  searchParams: Promise<{ welcome?: string; topup?: string }>;
-}) {
-  const sp = await searchParams;
-  const session = await getCustomerSession();
+function CustomersContent() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
 
-  // ── Signed out: invite them to log in or register ──
-  if (!session) {
-    return (
-      <div className="container-page py-16">
-        <div className="card mx-auto max-w-lg p-10 text-center">
-          <span className="text-4xl" aria-hidden>
-            🔐
-          </span>
-          <h1 className="mt-4 text-2xl font-extrabold text-navy-800">Sign in to your dashboard</h1>
-          <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-slate-600">
-            Track your jobs, compare quotes, view professionals you&apos;ve worked with and load your rainy-day wallet.
-          </p>
-          <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
-            <Link href="/login?next=/dashboard/customer" className="btn btn-accent">
-              Log in
-            </Link>
-            <Link href="/register" className="btn btn-ghost">
-              Create a free account
-            </Link>
-          </div>
-        </div>
-      </div>
+  // ── query state ──────────────────────────────────────────────
+  const [search, setSearch] = useState(searchParams.get("q") ?? "");
+  const [status, setStatus] = useState<CustomerStatus | "">(
+    (searchParams.get("status") as CustomerStatus | "") ?? "",
+  );
+  const page = parseInt(searchParams.get("page") ?? "1", 10);
+
+  // ── data state ───────────────────────────────────────────────
+  const [data, setData] = useState<CustomersResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // ── selection for bulk actions ───────────────────────────────
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  // ── add-modal ────────────────────────────────────────────────
+  const [showAddModal, setShowAddModal] = useState(false);
+
+  // ── build query string ───────────────────────────────────────
+  const buildQuery = useCallback(
+    (overrides: Partial<{ q: string; status: string; page: number }> = {}) => {
+      const params = new URLSearchParams();
+      const q = overrides.q ?? search;
+      const s = overrides.status ?? status;
+      const p = overrides.page ?? page;
+
+      if (q) params.set("q", q);
+      if (s) params.set("status", s);
+      if (p > 1) params.set("page", String(p));
+      return params.toString();
+    },
+    [search, status, page],
+  );
+
+  // ── sync URL when filters change ─────────────────────────────
+  const applyFilters = useCallback(
+    (overrides: Parameters<typeof buildQuery>[0] = {}) => {
+      const qs = buildQuery(overrides);
+      router.push(qs ? `${pathname}?${qs}` : pathname);
+    },
+    [buildQuery, router, pathname],
+  );
+
+  // ── fetch customers ──────────────────────────────────────────
+  const fetchCustomers = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    setSelectedIds(new Set());
+
+    try {
+      const qs = buildQuery();
+      const res = await fetch(`/api/admin/customers${qs ? `?${qs}` : ""}`);
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? `HTTP ${res.status}`);
+      }
+
+      setData(await res.json());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load customers");
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [buildQuery]);
+
+  useEffect(() => {
+    fetchCustomers();
+  }, [fetchCustomers]);
+
+  // ── handlers ─────────────────────────────────────────────────
+
+  // Search submit
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    applyFilters({ q: search, page: 1 });
+  };
+
+  // Status filter change
+  const handleStatusChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const val = e.target.value as CustomerStatus | "";
+    setStatus(val);
+    applyFilters({ status: val, page: 1 });
+  };
+
+  // Single delete
+  const handleDelete = async (id: string) => {
+    const customer = data?.customers.find((c) => c.id === id);
+    if (
+      !window.confirm(
+        `Delete ${customer?.name ?? "this customer"}? This cannot be undone.`,
+      )
+    )
+      return;
+
+    try {
+      const res = await fetch(`/api/admin/customers/${id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("Delete failed");
+      fetchCustomers();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Delete failed");
+    }
+  };
+
+  // Block / Unblock
+  const handleToggleStatus = async (id: string, newStatus: CustomerStatus) => {
+    try {
+      const res = await fetch(`/api/admin/customers/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (!res.ok) throw new Error("Status update failed");
+      fetchCustomers();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Status update failed");
+    }
+  };
+
+  // Bulk delete
+  const handleBulkDelete = async () => {
+    if (selectedIds.size === 0) return;
+    if (
+      !window.confirm(
+        `Delete ${selectedIds.size} selected customer(s)? This cannot be undone.`,
+      )
+    )
+      return;
+
+    try {
+      const res = await fetch("/api/admin/customers/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: [...selectedIds] }),
+      });
+      if (!res.ok) throw new Error("Bulk delete failed");
+      fetchCustomers();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Bulk delete failed");
+    }
+  };
+
+  // Export CSV
+  const handleExport = async () => {
+    try {
+      const qs = buildQuery();
+      const res = await fetch(`/api/admin/customers/export${qs ? `?${qs}` : ""}`);
+      if (!res.ok) throw new Error("Export failed");
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `customers-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Export failed");
+    }
+  };
+
+  // Select-all checkbox
+  const handleSelectAll = (checked: boolean) => {
+    setSelectedIds(
+      checked ? new Set(data?.customers.map((c) => c.id) ?? []) : new Set(),
     );
-  }
+  };
 
-  const customer = await getCustomer(session.id);
-  if (!customer) {
-    return (
-      <div className="container-page py-16">
-        <div className="card mx-auto max-w-lg p-10 text-center">
-          <h1 className="text-xl font-extrabold text-navy-800">Account not found</h1>
-          <Link href="/login" className="btn btn-accent mt-5">
-            Sign in again
-          </Link>
-        </div>
-      </div>
-    );
-  }
+  // Single checkbox
+  const handleSelectOne = (id: string, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
 
-  const [myJobs, workedWith, inbox] = await Promise.all([
-    getJobsForCustomer(customer.id, customer.email),
-    getCompletedProfessionals(customer.id, customer.email),
-    getInboxMessages(customer.id, customer.email),
-  ]);
-  const inboxUnread = inbox.filter((m) => !m.read).length;
+  // Pagination
+  const goToPage = (p: number) => {
+    applyFilters({ page: p });
+  };
 
-  const active = myJobs.filter((j) => j.status !== "completed");
-  const completed = myJobs.filter((j) => j.status === "completed");
-  const quotesReceived = myJobs.reduce((s, j) => s + j.quoteCount, 0);
+  // Add customer created
+  const handleCustomerCreated = () => {
+    setShowAddModal(false);
+    fetchCustomers();
+  };
+
+  // ── render ───────────────────────────────────────────────────
 
   return (
-    <div className="container-page py-8 md:py-12">
-      {sp.welcome ? (
-        <div className="animate-fade-up mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4">
-          <p className="text-sm font-bold text-good">🎉 Welcome to LocalFix SA, {customer.name.split(" ")[0]}!</p>
-          <p className="mt-1 text-xs text-emerald-800">
-            Your profile is ready. Post your first job, or load your wallet so you&apos;re covered for a rainy day.
-          </p>
+    <div className="mx-auto max-w-7xl px-4 py-8">
+      {/* ── Header ──────────────────────────────────────────── */}
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl font-bold text-gray-900">Customers</h1>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={handleExport}
+            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          >
+            Export CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAddModal(true)}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            + Add Customer
+          </button>
         </div>
-      ) : null}
-
-      {sp.topup === "success" ? (
-        <div className="animate-fade-up mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4">
-          <p className="text-sm font-bold text-good">✅ Wallet topped up successfully.</p>
-        </div>
-      ) : null}
-      {sp.topup === "cancelled" ? (
-        <div className="animate-fade-up mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4">
-          <p className="text-sm font-bold text-amber-700">Top-up cancelled — no money was taken.</p>
-        </div>
-      ) : null}
-
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-navy-800 sm:text-3xl">
-            Hello, {customer.name.split(" ")[0]}
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {customer.suburb ? `${customer.suburb}, ` : ""}
-            {customer.city} · member since {shortDate(customer.createdAt)}
-          </p>
-        </div>
-        <Link href="/post-job" className="btn btn-accent">
-          + New job request
-        </Link>
-      </header>
-
-      <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Wallet balance" value={formatZAR(customer.walletCents)} hint="Ready to spend" />
-        <Stat label="Active jobs" value={active.length} hint="Open, quoted or in progress" />
-        <Stat label="Quotes received" value={quotesReceived} hint="Across all jobs" />
-        <Stat label="Completed" value={completed.length} hint="Rate them to help others" />
-      </section>
-
-      <div className="mt-8 grid gap-6 lg:grid-cols-[1.6fr_1fr]">
-        <div className="space-y-6">
-          <section>
-            <h2 className="text-lg font-bold text-navy-800">Active jobs</h2>
-            <div className="mt-4 space-y-3">
-              {active.length === 0 ? (
-                <div className="card p-6 text-sm text-slate-600">
-                  No active jobs yet.{" "}
-                  <Link href="/post-job" className="font-semibold text-teal-700 hover:underline">
-                    Post one
-                  </Link>{" "}
-                  and get quotes in minutes.
-                </div>
-              ) : null}
-              {active.map((j) => {
-                const cardAction = j.status === "awaiting_customer_signature" || j.status === "awaiting_provider_signature";
-                const href = cardAction ? `/job-cards/${j.id}` : `/jobs/${j.id}`;
-                return (
-                  <article key={j.id} className={`card card-hover p-5 ${j.status === "awaiting_customer_signature" ? "ring-2 ring-teal-300" : ""}`}>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="chip">
-                        <span aria-hidden>{categoryIcon(j.categorySlug)}</span>
-                        {categoryName(j.categorySlug)}
-                      </span>
-                      <StatusPill status={j.status} />
-                      <span className="chip !bg-amber-50 !text-amber-700">{urgencyLabel(j.urgency)}</span>
-                      <span className="ml-auto text-xs text-slate-400">{timeAgo(j.createdAt)}</span>
-                    </div>
-                    <h3 className="mt-3 text-base font-bold text-navy-800">{j.title}</h3>
-                    <p className="text-xs text-slate-500">
-                      {j.reference} · {j.suburb || j.city} · {j.broadcastCount} pros notified
-                    </p>
-                    <p className="mt-2 flex flex-wrap items-center gap-3 text-sm">
-                      <span className="font-bold text-teal-700">{j.quoteCount} quotes received</span>
-                      <span className="text-slate-500">
-                        Budget {j.budgetMin || j.budgetMax ? `${zar(j.budgetMin)} – ${zar(j.budgetMax)}` : "open"}
-                      </span>
-                    </p>
-                    <div className="mt-4">
-                      <Link href={href} className={`btn !px-4 !py-2 text-sm ${j.status === "awaiting_customer_signature" ? "btn-accent" : "btn-ghost"}`}>
-                        {j.status === "awaiting_customer_signature"
-                          ? "Action Required — Sign Job Card"
-                          : j.status === "awaiting_provider_signature"
-                            ? "View Job Card — Provider Signing"
-                            : "View Job"}
-                      </Link>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </section>
-
-          {completed.length > 0 ? (
-            <section>
-              <h2 className="text-lg font-bold text-navy-800">Completed jobs</h2>
-              <div className="mt-4 space-y-3">
-                {completed.map((j) => (
-                  <article key={j.id} className="card card-hover flex flex-wrap items-center gap-3 p-5">
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-bold text-navy-800">{j.title}</span>
-                      <span className="text-xs text-slate-500">
-                        {j.reference} · {shortDate(j.createdAt)}
-                      </span>
-                    </span>
-                    <StatusPill status={j.status} />
-                    <Link href={j.jobCard ? `/job-cards/${j.id}` : `/jobs/${j.id}`} className="btn btn-ghost !px-4 !py-2 text-sm">
-                      {j.jobCard ? "View Job Card" : "View Historical Job"}
-                    </Link>
-                  </article>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          <section className="card p-6">
-            <h2 className="text-lg font-bold text-navy-800">Payments &amp; invoices</h2>
-            {myJobs.length === 0 ? (
-              <p className="mt-3 text-sm text-slate-600">No invoices yet.</p>
-            ) : (
-              <table className="mt-4 w-full text-left text-sm">
-                <thead>
-                  <tr className="text-[11px] uppercase tracking-wide text-slate-500">
-                    <th className="pb-2">Reference</th>
-                    <th className="pb-2">Date</th>
-                    <th className="pb-2">Budget</th>
-                    <th className="pb-2 text-right">Receipt</th>
-                  </tr>
-                </thead>
-                <tbody className="text-slate-700">
-                  {myJobs.slice(0, 5).map((j) => (
-                    <tr key={j.id} className="border-t border-slate-100">
-                      <td className="py-2.5 font-semibold text-navy-800">{j.reference}</td>
-                      <td className="py-2.5">{shortDate(j.createdAt)}</td>
-                      <td className="py-2.5">{zar(j.budgetMax ?? j.aiBudgetLow)}</td>
-                      <td className="py-2.5 text-right">
-                        <button className="text-xs font-semibold text-teal-600 hover:underline">Download PDF</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            <p className="mt-4 text-xs text-slate-500">
-              Pay by wallet, card, instant EFT, PayFast, Ozow or Yoco. Deposits and milestone payments supported.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-lg font-bold text-navy-800">Professionals You&apos;ve Worked With</h2>
-            {workedWith.length === 0 ? (
-              <div className="card mt-4 p-6 text-center">
-                <span className="text-3xl" aria-hidden>
-                  🤝
-                </span>
-                <p className="mt-3 text-sm font-semibold text-navy-800">
-                  You haven&apos;t completed a job with any professionals yet.
-                </p>
-                <p className="mt-1 text-xs text-slate-600">
-                  Once you complete a job through LocalFix SA, your professional will appear here automatically.
-                </p>
-              </div>
-            ) : (
-              <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {workedWith.map((entry) => (
-                  <div key={entry.provider.id} className="card card-hover p-5">
-                    <div className="flex items-start gap-3">
-                      {entry.provider.logoUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={entry.provider.logoUrl}
-                          alt={entry.provider.businessName}
-                          className="h-11 w-11 rounded-2xl bg-white object-contain ring-1 ring-black/[0.06]"
-                        />
-                      ) : (
-                        <span
-                          className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-sm font-black text-white"
-                          style={{ backgroundColor: entry.provider.accent }}
-                          aria-hidden
-                        >
-                          {entry.provider.businessName.slice(0, 2).toUpperCase()}
-                        </span>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-bold text-navy-800">{entry.provider.businessName}</p>
-                        <p className="text-xs text-slate-500">
-                          {entry.lastJobCategory
-                            ? entry.lastJobCategory.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
-                            : "Service professional"}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                      <span className="font-semibold text-navy-800">
-                        {entry.completedJobCount} completed job{entry.completedJobCount === 1 ? "" : "s"}
-                      </span>
-                      {entry.lastCompletedAt ? (
-                        <>
-                          <span aria-hidden>·</span>
-                          <span>
-                            Last:{" "}
-                            {entry.lastCompletedAt.toLocaleDateString("en-ZA", {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            })}
-                          </span>
-                        </>
-                      ) : null}
-                    </div>
-
-                    {entry.avgRating !== null ? (
-                      <div className="mt-3">
-                        <div className="flex items-center gap-1.5">
-                          <Stars value={entry.avgRating} />
-                          <span className="text-sm font-bold text-navy-800">{entry.avgRating.toFixed(1)}</span>
-                          <span className="text-xs text-slate-500">({entry.reviewCount} review{entry.reviewCount === 1 ? "" : "s"})</span>
-                        </div>
-                        {entry.latestReview?.comment ? (
-                          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
-                            &ldquo;{entry.latestReview.comment}&rdquo;
-                          </p>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <p className="mt-3 text-xs text-slate-400">Not yet rated</p>
-                    )}
-
-                    <div className="mt-3">
-                      <Link
-                        href="/post-job"
-                        className="text-xs font-semibold text-teal-700 hover:underline"
-                      >
-                        Request their services again →
-                      </Link>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
-
-        <aside className="space-y-5">
-          <div className="card p-5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-navy-800">📬 Inbox</h3>
-              {inboxUnread > 0 ? (
-                <span className="rounded-full bg-bad px-2 py-0.5 text-[10px] font-black text-white">
-                  {inboxUnread} new
-                </span>
-              ) : null}
-            </div>
-            {inbox.length === 0 ? (
-              <p className="mt-3 text-sm text-slate-600">
-                Quotes from verified professionals will land here automatically.
-              </p>
-            ) : (
-              <ul className="mt-3 space-y-2.5">
-                {inbox.slice(0, 3).map((m) => (
-                  <li key={m.id} className="flex items-start gap-2.5">
-                    <span
-                      className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${m.read ? "bg-slate-200" : "bg-teal-500"}`}
-                      aria-hidden
-                    />
-                    <span className="min-w-0">
-                      <span className={`block truncate text-sm ${m.read ? "font-medium text-slate-600" : "font-bold text-navy-800"}`}>
-                        {m.title}
-                      </span>
-                      <span className="block text-[11px] text-slate-400">{timeAgo(m.createdAt)}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <Link href="/inbox" className="btn btn-ghost mt-4 w-full !py-2.5 text-sm">
-              Open inbox
-            </Link>
-          </div>
-
-          <WalletPanel initialBalanceCents={customer.walletCents} accountLabel="Customer" />
-
-          <div className="card p-5">
-            <h3 className="text-sm font-bold text-navy-800">My profile</h3>
-            <dl className="mt-3 space-y-2 text-sm">
-              {[
-                ["Name", customer.name],
-                ["Email", customer.email],
-                ["Mobile", customer.phone || "—"],
-                ["Contact via", customer.contactMethod],
-              ].map(([k, v]) => (
-                <div key={k} className="flex justify-between gap-3">
-                  <dt className="text-slate-500">{k}</dt>
-                  <dd className="truncate text-right font-semibold text-navy-800">{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-
-          <div className="card p-5">
-            <h3 className="text-sm font-bold text-navy-800">My properties</h3>
-            <ul className="mt-3 space-y-2 text-sm text-slate-700">
-              <li className="flex items-center gap-2 rounded-xl bg-mist px-3 py-2">
-                <span aria-hidden>🏠</span>
-                {customer.address || customer.suburb || customer.city}
-              </li>
-            </ul>
-            <button className="btn btn-ghost mt-3 w-full !py-2.5 text-sm">+ Add property</button>
-          </div>
-
-          <div className="card p-5">
-            <h3 className="text-sm font-bold text-navy-800">Loyalty &amp; referrals</h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Share your code and both you and your friend get R150 credited to your wallets.
-            </p>
-            <p className="mt-3 rounded-xl bg-teal-50 px-3 py-2 text-center text-sm font-black tracking-widest text-teal-700">
-              LFX-FRIEND150
-            </p>
-          </div>
-        </aside>
       </div>
+
+      {/* ── Search + Filter ─────────────────────────────────── */}
+      <form
+        onSubmit={handleSearchSubmit}
+        className="mb-4 flex flex-col gap-2 sm:flex-row"
+      >
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search name, email, phone…"
+          className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm focus:border-blue-500 focus:ring-blue-500"
+        />
+        <select
+          value={status}
+          onChange={handleStatusChange}
+          className="rounded-lg border border-gray-300 px-4 py-2 text-sm"
+        >
+          <option value="">All Statuses</option>
+          <option value="active">Active</option>
+          <option value="blocked">Blocked</option>
+        </select>
+        <button
+          type="submit"
+          className="rounded-lg bg-gray-900 px-6 py-2 text-sm font-medium text-white hover:bg-gray-800"
+        >
+          Search
+        </button>
+        {(search || status) && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearch("");
+              setStatus("");
+              applyFilters({ q: "", status: "", page: 1 });
+            }}
+            className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50"
+          >
+            Clear
+          </button>
+        )}
+      </form>
+
+      {/* ── Bulk Actions ────────────────────────────────────── */}
+      <BulkActions
+        selectedCount={selectedIds.size}
+        onBulkDelete={handleBulkDelete}
+        onClearSelection={() => setSelectedIds(new Set())}
+      />
+
+      {/* ── Table ───────────────────────────────────────────── */}
+      {error ? (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-center text-red-700">
+          <p className="font-medium">{error}</p>
+          <button
+            type="button"
+            onClick={fetchCustomers}
+            className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm text-white hover:bg-red-700"
+          >
+            Retry
+          </button>
+        </div>
+      ) : loading ? (
+        <div className="space-y-3">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-14 animate-pulse rounded-lg bg-gray-200"
+            />
+          ))}
+        </div>
+      ) : !data || data.customers.length === 0 ? (
+        <div className="rounded-lg border border-gray-200 bg-gray-50 p-12 text-center">
+          <p className="text-lg text-gray-500">No customers found.</p>
+          <button
+            type="button"
+            onClick={() => setShowAddModal(true)}
+            className="mt-4 rounded-lg bg-blue-600 px-6 py-2 text-sm text-white hover:bg-blue-700"
+          >
+            + Add your first customer
+          </button>
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-gray-200">
+          <table className="min-w-full divide-y divide-gray-200">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-4 py-3">
+                  <input
+                    type="checkbox"
+                    checked={
+                      data.customers.length > 0 &&
+                      selectedIds.size === data.customers.length
+                    }
+                    onChange={(e) => handleSelectAll(e.target.checked)}
+                    className="h-4 w-4 rounded border-gray-300"
+                    aria-label="Select all"
+                  />
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">
+                  Name
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">
+                  Email
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">
+                  Phone
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">
+                  Status
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">
+                  Created
+                </th>
+                <th className="px-4 py-3 text-right text-xs font-medium uppercase text-gray-500">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 bg-white">
+              {data.customers.map((customer) => (
+                <CustomerRow
+                  key={customer.id}
+                  customer={customer}
+                  selected={selectedIds.has(customer.id)}
+                  onSelect={handleSelectOne}
+                  onDelete={handleDelete}
+                  onToggleStatus={handleToggleStatus}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* ── Pagination ──────────────────────────────────────── */}
+      {data && data.totalPages > 1 && (
+        <div className="mt-6 flex items-center justify-between">
+          <p className="text-sm text-gray-500">
+            Showing {(data.page - 1) * data.pageSize + 1}–
+            {Math.min(data.page * data.pageSize, data.total)} of {data.total}
+          </p>
+          <div className="flex gap-1">
+            <button
+              type="button"
+              onClick={() => goToPage(data.page - 1)}
+              disabled={data.page <= 1}
+              className="rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:opacity-40"
+            >
+              ← Prev
+            </button>
+            {Array.from({ length: data.totalPages }, (_, i) => i + 1)
+              .filter(
+                (p) =>
+                  p === 1 ||
+                  p === data.totalPages ||
+                  Math.abs(p - data.page) <= 2,
+              )
+              .map((p, idx, arr) => (
+                <span key={p} className="flex items-center gap-1">
+                  {idx > 0 && arr[idx - 1] !== p - 1 && (
+                    <span className="px-1 text-gray-400">…</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => goToPage(p)}
+                    className={`rounded-lg px-3 py-2 text-sm ${
+                      p === data.page
+                        ? "bg-blue-600 text-white"
+                        : "border border-gray-300 hover:bg-gray-50"
+                    }`}
+                  >
+                    {p}
+                  </button>
+                </span>
+              ))}
+            <button
+              type="button"
+              onClick={() => goToPage(data.page + 1)}
+              disabled={data.page >= data.totalPages}
+              className="rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:opacity-40"
+            >
+              Next →
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Add Customer Modal ──────────────────────────────── */}
+      {showAddModal && (
+        <AddCustomerModal
+          onClose={() => setShowAddModal(false)}
+          onCreated={handleCustomerCreated}
+        />
+      )}
     </div>
+  );
+}
+
+// Wrap in Suspense for useSearchParams (Next.js 14+ requirement)
+export default function CustomersPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-7xl px-4 py-8">
+          <div className="mb-6 h-8 w-48 animate-pulse rounded bg-gray-200" />
+          <div className="space-y-3">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-14 animate-pulse rounded-lg bg-gray-200" />
+            ))}
+          </div>
+        </div>
+      }
+    >
+      <CustomersContent />
+    </Suspense>
   );
 }
