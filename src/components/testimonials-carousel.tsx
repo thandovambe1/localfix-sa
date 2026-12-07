@@ -13,14 +13,14 @@ type Testimonial = {
 const TESTIMONIALS: Testimonial[] = [
   { name: "Thandeka Mokoena", city: "Sandton, Gauteng", service: "Plumbing", rating: 5, comment: "The plumber arrived on time, explained the problem clearly and fixed our leaking tap without leaving a mess." },
   { name: "Jacques van der Merwe", city: "Durbanville, Western Cape", service: "Electrical", rating: 5, comment: "I loved comparing quotes in one place. The electrician was professional and the payment process felt secure." },
-  { name: "Noluthando Jacobs", city: "Umhlanga, KwaZulu-Natal", service: "Cleaning", rating: 4, comment: "Our move-out clean was booked quickly and the team did an amazing job. The house looked brand new." },
+  { name: "Noluthando Jacobs", city: "Umhlanga, KwaZulu-Natal", service: "Cleaning", rating: 5, comment: "Our move-out clean was booked quickly and the team did an amazing job. The house looked brand new." },
   { name: "Ayesha Khan", city: "Rosebank, Gauteng", service: "Handyman", rating: 5, comment: "LocalFix made it easy to find someone for shelves, curtain rails and a TV mount. Everything was done in one visit." },
   { name: "Michael Dlamini", city: "Centurion, Gauteng", service: "Solar", rating: 5, comment: "The solar installer gave a detailed quote and helped us understand exactly what was included before we accepted." },
   { name: "Carmen Botha", city: "Stellenbosch, Western Cape", service: "Painting", rating: 5, comment: "The painting team was neat, friendly and finished sooner than expected. The quote matched the final price." },
   { name: "Sibusiso Nkosi", city: "Midrand, Gauteng", service: "Pest Control", rating: 5, comment: "Fast response, fair price and no surprises. The cockroach treatment worked perfectly after one visit." },
   { name: "Priya Naidoo", city: "Ballito, KwaZulu-Natal", service: "Air Conditioning", rating: 5, comment: "Our aircon service was handled professionally. I appreciated the updates and being able to track everything." },
   { name: "Willem Pretorius", city: "Pretoria East, Gauteng", service: "Roofing", rating: 5, comment: "We had a roof leak after heavy rain. LocalFix helped us get quotes quickly and the repair has held perfectly." },
-  { name: "Lerato Molefe", city: "Bloemfontein, Free State", service: "Garden Services", rating: 4, comment: "The garden clean-up was excellent. The team arrived with the right equipment and left everything tidy." },
+  { name: "Lerato Molefe", city: "Bloemfontein, Free State", service: "Garden Services", rating: 5, comment: "The garden clean-up was excellent. The team arrived with the right equipment and left everything tidy." },
   { name: "Fatima Essop", city: "Claremont, Western Cape", service: "Home Internet Setup", rating: 5, comment: "The technician set up our fibre router and mesh Wi-Fi properly. We finally have signal in every room." },
   { name: "Gareth Williams", city: "Gqeberha, Eastern Cape", service: "Removals", rating: 5, comment: "The movers were careful with our furniture and communicated well from quote to delivery." },
   { name: "Nomsa Khumalo", city: "Fourways, Gauteng", service: "Appliance Repairs", rating: 5, comment: "My washing machine was repaired the same week. The quote was clear and the technician was respectful." },
@@ -46,7 +46,7 @@ const TESTIMONIALS: Testimonial[] = [
   { name: "Zanele Ncube", city: "Bryanston, Gauteng", service: "Roofing", rating: 5, comment: "The roof waterproofing was completed before the next storm. The signed job card gave me peace of mind." },
   { name: "Warren Naicker", city: "Port Shepstone, KwaZulu-Natal", service: "Security", rating: 5, comment: "Alarm installation was neat and the app setup was explained clearly. The process felt safe." },
   { name: "Robyn Fisher", city: "Green Point, Western Cape", service: "Handyman", rating: 5, comment: "Small maintenance jobs are usually annoying to organise. LocalFix made it quick and simple." },
-  { name: "Tshepo Morake", city: "Vanderbijlpark, Gauteng", service: "Property Maintenance", rating: 4, comment: "As a landlord, I appreciate having requests, quotes, payments and job records in one place." },
+  { name: "Tshepo Morake", city: "Vanderbijlpark, Gauteng", service: "Property Maintenance", rating: 5, comment: "As a landlord, I appreciate having requests, quotes, payments and job records in one place." },
 ];
 
 const PAGE_SIZE = 3;
