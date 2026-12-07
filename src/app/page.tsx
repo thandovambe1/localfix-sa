@@ -50,7 +50,7 @@ export default async function HomePage() {
   return (
     <>
       {/* HERO — light, soft, friendly */}
-      <section className="christmas-hero relative overflow-hidden pb-6">
+      <section className="relative overflow-hidden bg-gradient-to-br from-[#f3f7ff] via-white to-[#edf8f3] pb-6">
         {/* Soft pastel blobs - enhanced for richer refraction behind glass */}
         <div className="pointer-events-none absolute inset-0">
           <div className="absolute -top-32 -left-28 h-[36rem] w-[36rem] rounded-full bg-navy-200 blur-[100px] opacity-70" />
@@ -62,7 +62,7 @@ export default async function HomePage() {
           <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
             {/* Left — copy, actions & search */}
             <div className="mx-auto flex max-w-2xl animate-fade-up flex-col items-center text-center lg:mx-0 lg:items-start lg:text-left">
-              <span className="chip !bg-white text-navy-700 shadow-sm ring-1 ring-black/[0.04]">🇿🇦 Live in 9 provinces · Free for customers · 🎄 Festive season ready</span>
+              <span className="chip !bg-white text-navy-700 shadow-sm ring-1 ring-black/[0.04]">🇿🇦 Live in 9 provinces · Free for customers</span>
               <h1 className="mt-5 text-[2.2rem] font-extrabold leading-[1.06] tracking-tight text-navy-900 sm:text-5xl lg:text-[3.35rem]">
                 Find trusted professionals near you in{" "}
                 <span className="bg-gradient-to-r from-navy-600 to-teal-600 bg-clip-text text-transparent">minutes.</span>
