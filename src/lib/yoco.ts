@@ -35,14 +35,6 @@ export type YocoCheckoutRequest = {
   providerPayoutCents: number;
 };
 
-export type WalletCheckoutRequest = {
-  amountCents: number;
-  reference: string;
-  ownerType: "customer" | "provider";
-  ownerId: number;
-  displayName: string;
-};
-
 export type YocoCheckoutResponse = {
   id: string;
   status: string;
@@ -140,7 +132,11 @@ export async function createYocoCheckout(
 /**
  * Create a Yoco checkout session for wallet top-up.
  */
-export async function createWalletTopupCheckout(req: WalletCheckoutRequest & { customerId?: number }): Promise<{ success: true; checkout: YocoCheckoutResponse } | { success: false; error: string }> {
+export async function createWalletTopupCheckout(req: {
+  amountCents: number;
+  reference: string;
+  customerId: number;
+}): Promise<{ success: true; checkout: YocoCheckoutResponse } | { success: false; error: string }> {
   const secretKey = getSecretKey();
   const baseUrl = getBaseUrl();
 
@@ -149,9 +145,8 @@ export async function createWalletTopupCheckout(req: WalletCheckoutRequest & { c
     return { success: false, error: "Top-ups are temporarily unavailable. Please try again later." };
   }
 
-  const dashboardPath = req.ownerType === "provider" ? "/dashboard/provider" : "/dashboard/customer";
-  const successUrl = `${baseUrl}${dashboardPath}?topup=success&reference=${req.reference}`;
-  const cancelUrl = `${baseUrl}${dashboardPath}?topup=cancelled&reference=${req.reference}`;
+  const successUrl = `${baseUrl}/dashboard/customer?topup=success&reference=${req.reference}`;
+  const cancelUrl = `${baseUrl}/dashboard/customer?topup=cancelled`;
 
   try {
     const response = await fetch(YOCO_API, {
@@ -162,17 +157,16 @@ export async function createWalletTopupCheckout(req: WalletCheckoutRequest & { c
         currency: "ZAR",
         successUrl,
         cancelUrl,
-        failureUrl: `${baseUrl}${dashboardPath}?topup=failed&reference=${req.reference}`,
+        failureUrl: `${baseUrl}/dashboard/customer?topup=failed&reference=${req.reference}`,
         clientReferenceId: req.reference,
         metadata: {
           localfix_reference: req.reference,
-          owner_type: req.ownerType,
-          owner_id: String(req.ownerId),
+          customer_id: String(req.customerId),
           kind: "wallet_topup",
         },
         lineItems: [
           {
-            displayName: req.displayName,
+            displayName: `LocalFix wallet top-up (${req.reference})`,
             quantity: 1,
             pricingDetails: { price: req.amountCents },
           },
@@ -190,25 +184,6 @@ export async function createWalletTopupCheckout(req: WalletCheckoutRequest & { c
   } catch (err) {
     console.error("[Yoco] Network error:", err);
     return { success: false, error: "Failed to connect to Yoco payment gateway." };
-  }
-}
-
-/**
- * Read back a Yoco checkout from the server. This is used for operational
- * verification/diagnostics; wallet credits still wait for the signed webhook.
- */
-export async function getYocoCheckout(checkoutId: string) {
-  const secretKey = getSecretKey();
-  if (!secretKey) return null;
-  try {
-    const response = await fetch(`${YOCO_API}/${encodeURIComponent(checkoutId)}`, {
-      headers: { Authorization: `Bearer ${secretKey}` },
-    });
-    if (!response.ok) return null;
-    return (await response.json()) as YocoCheckoutResponse;
-  } catch (error) {
-    console.error("[Yoco] Checkout read-back failed", error);
-    return null;
   }
 }
 
