@@ -66,7 +66,7 @@ export default function WithdrawalActions({
           onChange={(e) => setReference(e.target.value)}
           placeholder="Auto-generated if blank"
         />
-        <p className="mt-2 text-[11px] text-slate-500">Releases {amountLabel} to the customer's bank.</p>
+        <p className="mt-2 text-[11px] text-slate-500">Releases {amountLabel} to the customer&apos;s bank.</p>
         <div className="mt-3 flex gap-2">
           <button
             onClick={() => act("complete", { reference })}
@@ -97,7 +97,7 @@ export default function WithdrawalActions({
           onChange={(e) => setNotes(e.target.value)}
           placeholder="Shared with the customer"
         />
-        <p className="mt-2 text-[11px] text-slate-500">Refunds {amountLabel} to the customer's wallet.</p>
+        <p className="mt-2 text-[11px] text-slate-500">Refunds {amountLabel} to the customer&apos;s wallet.</p>
         <div className="mt-3 flex gap-2">
           <button
             onClick={() => act("reject", { notes })}
