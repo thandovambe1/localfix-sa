@@ -1,118 +1,173 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import ProviderOpsEditor from "@/components/provider-ops-editor";
-import ProviderDocumentReview from "@/components/provider-document-review";
-import { Stat, StatusPill, VerificationBadge } from "@/components/ui";
-import { getProviders } from "@/lib/queries";
-import { categoryName } from "@/lib/services";
-import { num, timeAgo, shortDate } from "@/lib/format";
-import { describeProviderSubscription } from "@/lib/pricing";
+import { StatusPill, Stat } from "@/components/ui";
+import AdminRequestActions from "@/components/admin-request-actions";
+import { getJobsDetailed } from "@/lib/queries";
+import { categoryIcon, categoryName, urgencyLabel } from "@/lib/services";
+import { shortDate, timeAgo, zar } from "@/lib/format";
+import { getAdminSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Provider verification", robots: { index: false } };
+export const metadata: Metadata = { title: "Job requests", robots: { index: false } };
 
-export default async function AdminProvidersPage() {
-  const providers = await getProviders({ limit: 100 });
-  const pending = providers.filter((p) => p.status === "pending");
-  const active = providers.filter((p) => p.status === "active");
+const FILTERS = [
+  { key: "", label: "All requests" },
+  { key: "open", label: "🟢 Open" },
+  { key: "quoted", label: "💬 Quoted" },
+  { key: "accepted", label: "🤝 Accepted" },
+  { key: "payment_pending", label: "⏳ Awaiting payment" },
+  { key: "in_progress", label: "🔧 In progress" },
+  { key: "awaiting_provider_signature", label: "✍️ Provider signature" },
+  { key: "awaiting_customer_signature", label: "✍️ Customer signature" },
+  { key: "completed", label: "✅ Completed" },
+];
 
-  const ordered = [...pending, ...providers.filter((p) => p.status !== "pending")];
+export default async function AdminRequestsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string }>;
+}) {
+  const sp = await searchParams;
+  const jobs = await getJobsDetailed({ status: sp.status || undefined });
+  const all = await getJobsDetailed();
+  const session = await getAdminSession();
+  const isUltimateControl = session && (session.role === "owner" || session.role === "admin");
+
+  const emergencies = all.filter((j) => j.urgency === "emergency" && j.status === "open").length;
+  const unquoted = all.filter((j) => j.quoteCount === 0 && j.status === "open").length;
 
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-extrabold tracking-tight text-navy-800">Provider verification</h1>
+        <h1 className="text-2xl font-extrabold tracking-tight text-navy-800">Job requests</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Approve, re-review or suspend businesses. Only active providers receive job broadcasts.
+          Every customer request dispatched through the network, with live quote activity.
         </p>
       </header>
 
-      <section className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Total providers" value={providers.length} hint="On the platform" />
-        <Stat label="Awaiting approval" value={pending.length} hint="Needs document review" />
-        <Stat label="Active" value={active.length} hint="Receiving leads" />
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat label="Total requests" value={all.length} hint="All time" />
+        <Stat label="Open" value={all.filter((j) => j.status === "open").length} hint="Awaiting quotes" />
+        <Stat label="Emergencies" value={emergencies} hint="Open & urgent" />
+        <Stat label="No quotes yet" value={unquoted} hint="May need manual dispatch" />
       </section>
 
-      <section className="space-y-3">
-        {ordered.map((p) => (
-          <article key={p.id} className="card p-5">
-            <div className="flex flex-wrap items-center gap-4">
-              <span
-                className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-sm font-black text-white"
-                style={{ backgroundColor: p.accent }}
-                aria-hidden
-              >
-                {p.businessName.slice(0, 2).toUpperCase()}
-              </span>
+      <nav className="flex flex-wrap gap-2" aria-label="Filter requests">
+        {FILTERS.map((f) => {
+          const active = (sp.status ?? "") === f.key;
+          return (
+            <Link
+              key={f.key || "all"}
+              href={f.key ? `/admin/requests?status=${f.key}` : "/admin/requests"}
+              className={`rounded-full px-4 py-2 text-xs font-semibold transition ${
+                active ? "bg-navy-600 text-white" : "bg-mist text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {f.label}
+            </Link>
+          );
+        })}
+      </nav>
 
+      <section className="space-y-3">
+        {jobs.length === 0 ? (
+          <div className="card p-10 text-center">
+            <p className="text-3xl" aria-hidden>
+              🗂️
+            </p>
+            <p className="mt-3 text-sm font-semibold text-navy-800">No requests in this view</p>
+            <p className="mt-1 text-sm text-slate-600">Try a different filter.</p>
+          </div>
+        ) : null}
+
+        {jobs.map((j) => (
+          <article key={j.id} className="card card-hover p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Link href={`/providers/${p.id}`} className="text-sm font-bold text-navy-800 hover:text-teal-600">
-                    {p.businessName}
-                  </Link>
-                  <StatusPill status={p.status} />
-                  {(() => {
-                    const sub = describeProviderSubscription({
-                      plan: p.plan,
-                      promoCode: p.promoCode,
-                      promoEndsAt: p.promoEndsAt,
-                      subscriptionPriceCents: p.subscriptionPriceCents,
-                    });
-                    return (
-                      <>
-                        <span className="rounded-full bg-navy-50 px-2.5 py-1 text-[11px] font-bold text-navy-700">
-                          {sub.planName} · {sub.currentPrice}
-                          {sub.currentPriceCents > 0 ? "/mo" : ""}
-                        </span>
-                        {sub.promoActive ? (
-                          <span
-                            className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800"
-                            title={`Normal ${sub.normalPrice}/month resumes ${sub.normalPricingStartLabel}`}
-                          >
-                            Promo · free to {sub.promoEndsAt ? shortDate(sub.promoEndsAt) : sub.promoEndLabel}
-                          </span>
-                        ) : null}
-                      </>
-                    );
-                  })()}
-                  <span className="rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-700">
-                    {p.provinces.length} province{p.provinces.length === 1 ? "" : "s"}
+                  <span className="font-mono text-xs font-bold text-slate-400">{j.reference}</span>
+                  <StatusPill status={j.status} />
+                  <span className="chip">
+                    <span aria-hidden>{categoryIcon(j.categorySlug)}</span>
+                    {categoryName(j.categorySlug)}
                   </span>
-                  <span className="text-[11px] text-slate-400">★ {num(p.rating).toFixed(1)}</span>
+                  {j.urgency === "emergency" ? (
+                    <span className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-bold text-bad">
+                      🚨 Emergency
+                    </span>
+                  ) : (
+                    <span className="chip !bg-amber-50 !text-amber-700">{urgencyLabel(j.urgency)}</span>
+                  )}
                 </div>
-                <p className="text-xs text-slate-500">
-                  {p.ownerName} · {p.city}, {p.province} · {p.serviceRadiusKm} km radius · joined {timeAgo(p.createdAt)}
+
+                <h2 className="mt-2 text-base font-bold text-navy-800">
+                  <Link href={`/jobs/${j.id}`} className="hover:text-teal-600">
+                    {j.title}
+                  </Link>
+                </h2>
+                <p className="mt-1 line-clamp-2 text-sm text-slate-600">{j.description}</p>
+                <p className="mt-2 text-xs text-slate-500">
+                  {j.customerName} · {j.suburb ? `${j.suburb}, ` : ""}
+                  {j.city}, {j.province} · posted {timeAgo(j.createdAt)}
                 </p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {p.categories.map(categoryName).join(", ")} · {p.provinces.join(", ")}
-                </p>
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {p.badges.slice(0, 5).map((b) => (
-                    <VerificationBadge key={b} id={b} />
-                  ))}
-                </div>
               </div>
 
-              <Link href={`/admin/applications/${p.id}`} className="btn btn-accent !px-4 !py-2 text-xs">
-                📂 Review full application
-              </Link>
+              <div className="text-right">
+                <p className="text-sm font-bold text-navy-800">
+                  {j.budgetMin || j.budgetMax ? `${zar(j.budgetMin)} – ${zar(j.budgetMax)}` : "Open budget"}
+                </p>
+                <p className="text-[11px] text-slate-500">customer budget</p>
+              </div>
             </div>
 
-            <details className="group mt-4">
-              <summary className="cursor-pointer list-none text-xs font-bold text-teal-700 hover:underline">
-                ▸ Quick compliance, plan &amp; coverage
-              </summary>
-              <ProviderDocumentReview providerId={p.id} />
-              <ProviderOpsEditor provider={{ id: p.id, businessName: p.businessName, plan: p.plan, provinces: p.provinces }} />
-              <div className="mt-3">
-                <Link href={`/admin/applications/${p.id}`} className="btn btn-ghost !px-4 !py-2 text-xs">
-                  Open full application with downloads &amp; decision →
+            <div className="mt-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              <Cell label="Broadcast to" value={`${j.broadcastCount} pros`} />
+              <Cell label="Quotes" value={String(j.quoteCount)} highlight={j.quoteCount > 0} />
+              <Cell label="Best quote" value={j.bestQuote ? zar(j.bestQuote) : "—"} />
+              <Cell label="Job Card" value={j.jobCard?.status.replace(/_/g, " ") ?? "Not started"} highlight={Boolean(j.jobCard)} />
+              <Cell label="Provider signature" value={j.providerSignature ? shortDate(j.providerSignature.signedAt) : "Not signed"} />
+              <Cell label="Customer signature" value={j.customerSignature ? shortDate(j.customerSignature.signedAt) : "Not signed"} />
+            </div>
+
+             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5">
+              <div className="flex flex-wrap gap-2">
+                <Link href={`/jobs/${j.id}`} className="btn btn-ghost !px-4 !py-2 text-xs">
+                  View full request
                 </Link>
+                {j.jobCard ? (
+                  <Link href={`/job-cards/${j.id}`} className="btn btn-ghost !px-4 !py-2 text-xs">
+                    View Job Card
+                  </Link>
+                ) : null}
+                {j.jobCard?.locked ? (
+                  <a href={`/api/job-cards/${j.id}/pdf`} className="btn btn-accent !px-4 !py-2 text-xs">
+                    Download Signed PDF
+                  </a>
+                ) : null}
+                {j.quoteCount === 0 && j.status === "open" ? (
+                  <span className="inline-flex items-center rounded-full bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-700">
+                    ⚠️ Needs attention — no quotes received
+                  </span>
+                ) : null}
               </div>
-            </details>
+              {isUltimateControl ? (
+                <div className="flex items-center gap-2">
+                  <AdminRequestActions jobId={j.id} reference={j.reference} />
+                </div>
+              ) : null}
+            </div>
           </article>
         ))}
       </section>
+    </div>
+  );
+}
+
+function Cell({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
+  return (
+    <div className={`rounded-2xl p-3 ${highlight ? "bg-teal-50" : "bg-mist"}`}>
+      <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
+      <p className={`mt-0.5 text-sm font-extrabold ${highlight ? "text-teal-700" : "text-navy-800"}`}>{value}</p>
     </div>
   );
 }
