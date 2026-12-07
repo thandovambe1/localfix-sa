@@ -42,6 +42,7 @@ export const providers = pgTable("providers", {
   reviewCount: integer("review_count").notNull().default(0),
   jobsCompleted: integer("jobs_completed").notNull().default(0),
   responseMinutes: integer("response_minutes").notNull().default(30),
+  walletCents: integer("wallet_cents").notNull().default(0),
   successRate: integer("success_rate").notNull().default(90),
   accent: text("accent").notNull().default("#0F9E99"),
   /** Uploaded business logo (URL or small data-URI). */
@@ -440,6 +441,63 @@ export const walletTransactions = pgTable("wallet_transactions", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Provider wallet movements; amounts and balances are in ZAR cents. */
+export const providerWalletTransactions = pgTable("provider_wallet_transactions", {
+  id: serial("id").primaryKey(),
+  providerId: integer("provider_id").notNull().references(() => providers.id),
+  type: text("type").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  balanceAfterCents: integer("balance_after_cents").notNull().default(0),
+  description: text("description").notNull().default(""),
+  reference: text("reference").notNull(),
+  status: text("status").notNull().default("completed"),
+  jobId: integer("job_id").references(() => jobs.id),
+  yocoCheckoutId: text("yoco_checkout_id"),
+  yocoPaymentId: text("yoco_payment_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("provider_wallet_transactions_provider_idx").on(table.providerId),
+  uniqueIndex("provider_wallet_transactions_reference_unique").on(table.reference),
+  uniqueIndex("provider_wallet_transactions_checkout_unique").on(table.yocoCheckoutId),
+]);
+
+/** Provider withdrawal requests, retained independently of wallet movements. */
+export const providerWithdrawals = pgTable("provider_withdrawals", {
+  id: serial("id").primaryKey(),
+  providerId: integer("provider_id").notNull().references(() => providers.id),
+  amountCents: integer("amount_cents").notNull(),
+  reference: text("reference").notNull(),
+  bankName: text("bank_name").notNull(),
+  accountHolder: text("account_holder").notNull(),
+  accountNumber: text("account_number").notNull(),
+  branchCode: text("branch_code").notNull().default(""),
+  accountType: text("account_type").notNull().default("cheque"),
+  status: text("status").notNull().default("requested"),
+  payoutReference: text("payout_reference"),
+  processedBy: text("processed_by"),
+  adminNotes: text("admin_notes").notNull().default(""),
+  processedAt: timestamp("processed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("provider_withdrawals_provider_status_idx").on(table.providerId, table.status),
+  uniqueIndex("provider_withdrawals_reference_unique").on(table.reference),
+]);
+
+/** Provider-scoped external event identifiers used for webhook deduplication. */
+export const webhookEvents = pgTable("webhook_events", {
+  id: serial("id").primaryKey(),
+  provider: text("provider").notNull(),
+  eventId: text("event_id").notNull(),
+  eventType: text("event_type").notNull(),
+  checkoutId: text("checkout_id"),
+  paymentId: text("payment_id"),
+  status: text("status").notNull().default("processed"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("webhook_events_provider_event_unique").on(table.provider, table.eventId),
+  index("webhook_events_checkout_idx").on(table.checkoutId),
+]);
+
 /** Admin users who can log into the operations dashboard. */
 export const adminUsers = pgTable("admin_users", {
   id: serial("id").primaryKey(),
@@ -544,3 +602,8 @@ export type WalletTransaction = typeof walletTransactions.$inferSelect;
 export type InboxMessage = typeof inboxMessages.$inferSelect;
 export type Withdrawal = typeof withdrawals.$inferSelect;
 export type EmailOutbox = typeof emailOutbox.$inferSelect;
+
+export type ProviderWalletTransaction = typeof providerWalletTransactions.$inferSelect;
+export type ProviderWithdrawal = typeof providerWithdrawals.$inferSelect;
+export type WebhookEvent = typeof webhookEvents.$inferSelect;
+
