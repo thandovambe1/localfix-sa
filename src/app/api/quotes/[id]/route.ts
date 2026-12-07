@@ -1,154 +1,137 @@
-import { and, eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { jobs, quotes } from "@/db/schema";
-import { getCustomerSession } from "@/lib/auth";
-import { ready } from "@/lib/queries";
+import { providerDocuments, providers } from "@/db/schema";
+import { customerHasPaidProvider, getProvider, ready } from "@/lib/queries";
+import { getAdminSession, getCustomerSession } from "@/lib/auth";
+import { resolveProviderPlanPrice, type ProviderPlanKey } from "@/lib/pricing";
+import { auditLogs } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
 
-type DecisionResult =
-  | { ok: true; status: "accepted" | "declined" }
-  | { ok: false; status: number; error: string };
+/**
+ * A provider's identity (name, owner, contact, logo) is only returned to:
+ *  - authenticated admins, or
+ *  - the customer who has an accepted AND paid quote from this provider.
+ * Everyone else gets 403 — no browsing, no scraping.
+ */
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const providerId = Number(id);
 
-export async function PATCH(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
+  const admin = await getAdminSession();
+  if (admin) {
+    const provider = await getProvider(providerId);
+    if (!provider) return Response.json({ error: "Not found" }, { status: 404 });
+    return Response.json({ provider });
+  }
+
+  const customer = await getCustomerSession();
+  if (customer) {
+    const entitled = await customerHasPaidProvider(customer.id, customer.email, providerId);
+    if (entitled) {
+      const provider = await getProvider(providerId);
+      if (!provider) return Response.json({ error: "Not found" }, { status: 404 });
+      return Response.json({ provider });
+    }
+  }
+
+  return Response.json(
+    { error: "Provider details are revealed after you accept a quote and payment clears." },
+    { status: 403 },
+  );
+}
+
+/**
+ * Admin actions:
+ * { status?: "active" | "pending" | "suspended", badges?: string[],
+ *   plan?: "free" | "pro" | "premium", provinces?: string[] }
+ *
+ * Business rule enforced here: the free Starter plan covers exactly one
+ * province. Multiple provinces (branches) require a paid plan.
+ */
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   await ready();
 
-  const session = await getCustomerSession();
-
-  if (!session) {
-    return Response.json(
-      { error: "Sign in to make a quote decision." },
-      { status: 401 },
-    );
-  }
+  const session = await getAdminSession();
+  if (!session) return Response.json({ error: "Not authenticated" }, { status: 401 });
 
   const { id } = await params;
-  const quoteId = Number(id);
-
-  if (!Number.isSafeInteger(quoteId) || quoteId <= 0) {
-    return Response.json(
-      { error: "Invalid quote ID." },
-      { status: 400 },
-    );
-  }
-
   const body = (await request.json().catch(() => ({}))) as {
-    action?: unknown;
+    status?: string;
+    badges?: string[];
+    plan?: string;
+    provinces?: string[];
   };
 
-  if (body.action !== "accept" && body.action !== "decline") {
+  const current = await getProvider(Number(id));
+  if (!current) return Response.json({ error: "Not found" }, { status: 404 });
+
+  const nextPlan: ProviderPlanKey =
+    body.plan && ["free", "pro", "premium"].includes(body.plan)
+      ? (body.plan as ProviderPlanKey)
+      : (["free", "pro", "premium"].includes(current.plan) ? (current.plan as ProviderPlanKey) : "free");
+  const nextProvinces = Array.isArray(body.provinces)
+    ? [...new Set(body.provinces.map(String).filter(Boolean))]
+    : current.provinces;
+
+  if (nextPlan === "free" && nextProvinces.length > 1) {
     return Response.json(
-      { error: 'Action must be "accept" or "decline".' },
+      { error: "The free Starter plan covers one province only. Choose a paid plan for multiple branches." },
       { status: 400 },
     );
   }
 
-  const action = body.action;
-
-  const result = await db.transaction(async (tx): Promise<DecisionResult> => {
-    // Find the job first, then lock it before checking its current state.
-    const [quoteLookup] = await tx
-      .select({ jobId: quotes.jobId })
-      .from(quotes)
-      .where(eq(quotes.id, quoteId))
-      .limit(1);
-
-    if (!quoteLookup) {
-      return { ok: false, status: 404, error: "Quote not found." };
-    }
-
-    const [job] = await tx
+  if (body.status === "active") {
+    const documents = await db
       .select()
-      .from(jobs)
-      .where(eq(jobs.id, quoteLookup.jobId))
-      .for("update")
-      .limit(1);
-
-    if (!job) {
-      return { ok: false, status: 404, error: "Job not found." };
-    }
-
-    const ownsJob =
-      job.customerId === session.id ||
-      job.customerEmail.toLowerCase() === session.email.toLowerCase();
-
-    if (!ownsJob) {
-      return {
-        ok: false,
-        status: 403,
-        error: "You are not authorized to make a decision on this job.",
-      };
-    }
-
-    const [quote] = await tx
-      .select()
-      .from(quotes)
-      .where(and(eq(quotes.id, quoteId), eq(quotes.jobId, job.id)))
-      .for("update")
-      .limit(1);
-
-    if (!quote) {
-      return { ok: false, status: 404, error: "Quote not found." };
-    }
-
-    if (quote.status !== "submitted") {
-      return {
-        ok: false,
-        status: 409,
-        error: "Only submitted quotes can be accepted or declined.",
-      };
-    }
-
-    if (!["open", "quoted"].includes(job.status)) {
-      return {
-        ok: false,
-        status: 409,
-        error: "This job is no longer open for quote decisions.",
-      };
-    }
-
-    if (action === "decline") {
-      await tx
-        .update(quotes)
-        .set({ status: "declined" })
-        .where(eq(quotes.id, quote.id));
-
-      return { ok: true, status: "declined" };
-    }
-
-    await tx
-      .update(quotes)
-      .set({ status: "accepted" })
-      .where(eq(quotes.id, quote.id));
-
-    await tx
-      .update(quotes)
-      .set({ status: "declined" })
-      .where(
-        and(
-          eq(quotes.jobId, job.id),
-          ne(quotes.id, quote.id),
-          eq(quotes.status, "submitted"),
-        ),
-      );
-
-    await tx
-      .update(jobs)
-      .set({ status: "accepted", acceptedQuoteId: quote.id })
-      .where(eq(jobs.id, job.id));
-
-    return { ok: true, status: "accepted" };
-  });
-
-  if (!result.ok) {
-    return Response.json(
-      { error: result.error },
-      { status: result.status },
+      .from(providerDocuments)
+      .where(eq(providerDocuments.providerId, current.id));
+    const approved = new Set(documents.filter((document) => document.status === "approved").map((document) => document.documentType));
+    const coreRequired = ["id", "cipc", "insurance_schedule", "proof_of_address", "bank_confirmation"];
+    const regulated = current.categories.some((category) =>
+      ["plumbing", "electrical", "solar", "security", "air-conditioning", "pest-control", "builders"].includes(category),
     );
+    const missing = [...coreRequired, ...(regulated ? ["trade_certificate"] : [])].filter((type) => !approved.has(type));
+    if (missing.length) {
+      return Response.json(
+        { error: `Provider cannot be activated until these documents are approved: ${missing.join(", ")}.` },
+        { status: 400 },
+      );
+    }
   }
 
-  return Response.json({ ok: true, status: result.status });
+  const patch: Partial<typeof providers.$inferInsert> = {};
+  if (body.status && ["active", "pending", "suspended"].includes(body.status)) patch.status = body.status;
+  if (Array.isArray(body.badges)) patch.badges = body.badges.map(String);
+  if (body.plan || Array.isArray(body.provinces)) {
+    patch.plan = nextPlan;
+    patch.provinces = nextProvinces;
+    if (nextProvinces.length) patch.province = nextProvinces[0];
+  }
+  /**
+   * When an admin changes the package, recompute the subscription price
+   * server-side at NORMAL pricing. An admin plan change is not a new
+   * onboarding, so it never grants the Pro onboarding special. Any promo
+   * the provider already holds is preserved untouched.
+   */
+  if (body.plan && nextPlan !== current.plan) {
+    const repriced = resolveProviderPlanPrice(nextPlan, { isNewOnboarding: false });
+    patch.subscriptionPriceCents = repriced.payablePriceCents;
+  }
+  if (!Object.keys(patch).length) return Response.json({ error: "Nothing to update" }, { status: 400 });
+
+  const [provider] = await db.update(providers).set(patch).where(eq(providers.id, Number(id))).returning();
+
+  const what = body.status
+    ? `status → ${body.status}`
+    : `plan → ${nextPlan}, provinces → ${nextProvinces.join(", ")}`;
+
+  await db.insert(auditLogs).values({
+    actor: session.email,
+    action: `provider.${body.status ? "status" : "coverage"}`,
+    target: `provider:${id}`,
+    detail: `${provider?.businessName ?? "Provider"} ${what}`,
+  });
+
+  return Response.json({ provider });
 }
