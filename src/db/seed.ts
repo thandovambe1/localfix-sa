@@ -403,23 +403,74 @@ create table if not exists withdrawals (
   processed_at timestamptz,
   created_at timestamptz not null default now()
 );
+-- Provider wallet and webhook ledger (mirrors migration 0001).
+-- A new zero balance is valid only if there is no existing provider ledger.
+-- Stop instead of silently assigning zero to an account with financial history.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'providers' AND column_name = 'wallet_cents'
+  ) AND to_regclass('provider_wallet_transactions') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM provider_wallet_transactions LIMIT 1) THEN
+      RAISE EXCEPTION 'Provider wallet history exists but providers.wallet_cents is missing; reconcile balances before migration';
+    END IF;
+  END IF;
+END $$;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS wallet_cents integer NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS provider_wallet_transactions (
+  id serial PRIMARY KEY,
+  provider_id integer NOT NULL REFERENCES providers(id),
+  type text NOT NULL,
+  amount_cents integer NOT NULL,
+  balance_after_cents integer NOT NULL DEFAULT 0,
+  description text NOT NULL DEFAULT '',
+  reference text NOT NULL,
+  status text NOT NULL DEFAULT 'completed',
+  job_id integer REFERENCES jobs(id),
+  yoco_checkout_id text,
+  yoco_payment_id text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS provider_wallet_transactions_provider_idx ON provider_wallet_transactions(provider_id);
+CREATE UNIQUE INDEX IF NOT EXISTS provider_wallet_transactions_reference_unique ON provider_wallet_transactions(reference);
+CREATE UNIQUE INDEX IF NOT EXISTS provider_wallet_transactions_checkout_unique ON provider_wallet_transactions(yoco_checkout_id);
+
+CREATE TABLE IF NOT EXISTS provider_withdrawals (
+  id serial PRIMARY KEY,
+  provider_id integer NOT NULL REFERENCES providers(id),
+  amount_cents integer NOT NULL,
+  reference text NOT NULL,
+  bank_name text NOT NULL,
+  account_holder text NOT NULL,
+  account_number text NOT NULL,
+  branch_code text NOT NULL DEFAULT '',
+  account_type text NOT NULL DEFAULT 'cheque',
+  status text NOT NULL DEFAULT 'requested',
+  payout_reference text,
+  processed_by text,
+  admin_notes text NOT NULL DEFAULT '',
+  processed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS provider_withdrawals_provider_status_idx ON provider_withdrawals(provider_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS provider_withdrawals_reference_unique ON provider_withdrawals(reference);
+
+CREATE TABLE IF NOT EXISTS webhook_events (
+  id serial PRIMARY KEY,
+  provider text NOT NULL,
+  event_id text NOT NULL,
+  event_type text NOT NULL,
+  checkout_id text,
+  payment_id text,
+  status text NOT NULL DEFAULT 'processed',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS webhook_events_provider_event_unique ON webhook_events(provider, event_id);
+CREATE INDEX IF NOT EXISTS webhook_events_checkout_idx ON webhook_events(checkout_id);
+
 `;
 
 let initPromise: Promise<void> | null = null;
-
-async function boot() {
-  await db.execute(DDL);
-  // Production staff accounts are guaranteed to exist on every deployment.
-  await bootstrapAdminsIfEmpty();
-}
-
-/** Idempotent schema bootstrap — runs once per process. */
-export function ensureSeeded(): Promise<void> {
-  if (!initPromise) {
-    initPromise = boot().catch((err) => {
-      initPromise = null;
-      throw err;
-    });
-  }
-  return initPromise;
-}
+Could not connect to the reCAPTCHA service. Please check your internet connection and reload to get a reCAPTCHA challenge.
