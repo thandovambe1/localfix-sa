@@ -67,8 +67,8 @@ function renderSocialIcon(key: string) {
 export default function SiteFooter() {
   return (
     <footer className="relative mt-20 overflow-hidden bg-[#0d1b30] text-slate-300 print:hidden">
-      {/* Seasonal Christmas garland accent */}
-      <div className="christmas-garland w-full" aria-hidden="true" />
+      {/* Top accent rule */}
+      <div className="h-1 w-full bg-gradient-to-r from-navy-600 via-[#0f9c96] to-navy-600" aria-hidden />
 
       {/* Subtle ambient light */}
       <div
@@ -156,7 +156,7 @@ export default function SiteFooter() {
               POPIA compliant
             </span>
             <span className="flex items-center gap-1.5 font-bold text-slate-200">
-              ☎️ 0800 LOCALFIX
+              ☎️ 081 055 4566
             </span>
           </p>
         </div>
