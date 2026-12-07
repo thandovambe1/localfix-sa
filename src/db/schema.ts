@@ -42,7 +42,6 @@ export const providers = pgTable("providers", {
   reviewCount: integer("review_count").notNull().default(0),
   jobsCompleted: integer("jobs_completed").notNull().default(0),
   responseMinutes: integer("response_minutes").notNull().default(30),
-  walletCents: integer("wallet_cents").notNull().default(0),
   successRate: integer("success_rate").notNull().default(90),
   accent: text("accent").notNull().default("#0F9E99"),
   /** Uploaded business logo (URL or small data-URI). */
@@ -158,7 +157,12 @@ export const quotes = pgTable("quotes", {
   includesMaterials: boolean("includes_materials").notNull().default(true),
   status: text("status").notNull().default("submitted"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+  },
+  (table) => [
+    index("quotes_job_id_idx").on(table.jobId),
+    index("quotes_provider_id_idx").on(table.providerId),
+  ],
+);
 
 /**
  * Digital Job Card created only when the accepted provider submits real
@@ -249,7 +253,12 @@ export const reviews = pgTable("reviews", {
   recommend: boolean("recommend").notNull().default(true),
   comment: text("comment").notNull().default(""),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+  },
+  (table) => [
+    index("reviews_provider_id_idx").on(table.providerId),
+    index("reviews_job_id_idx").on(table.jobId),
+  ],
+);
 
 export const messages = pgTable("messages", {
   id: serial("id").primaryKey(),
@@ -259,7 +268,12 @@ export const messages = pgTable("messages", {
   authorName: text("author_name").notNull().default("Customer"),
   body: text("body").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+  },
+  (table) => [
+    index("messages_job_id_idx").on(table.jobId),
+    index("messages_provider_id_idx").on(table.providerId),
+  ],
+);
 
 export const broadcasts = pgTable("broadcasts", {
   id: serial("id").primaryKey(),
@@ -270,7 +284,12 @@ export const broadcasts = pgTable("broadcasts", {
   channels: jsonb("channels").$type<string[]>().notNull().default([]),
   status: text("status").notNull().default("sent"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+  },
+  (table) => [
+    index("broadcasts_job_id_idx").on(table.jobId),
+    index("broadcasts_provider_id_idx").on(table.providerId),
+  ],
+);
 
 export const subscribers = pgTable("subscribers", {
   id: serial("id").primaryKey(),
@@ -347,7 +366,15 @@ export const payments = pgTable("payments", {
   paidAt: timestamp("paid_at", { withTimezone: true }),
   payoutAt: timestamp("payout_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+  },
+  (table) => [
+    index("payments_job_id_idx").on(table.jobId),
+    index("payments_provider_id_idx").on(table.providerId),
+    index("payments_quote_id_idx").on(table.quoteId),
+    index("payments_status_idx").on(table.status),
+    index("payments_payout_status_idx").on(table.payoutStatus),
+  ],
+);
 
 /**
  * Customer wallet withdrawal requests.
@@ -384,7 +411,11 @@ export const withdrawals = pgTable("withdrawals", {
 
   processedAt: timestamp("processed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+  },
+  (table) => [
+    index("withdrawals_customer_id_idx").on(table.customerId),
+  ],
+);
 
 /** Customer inbox — quotes and system notices land here automatically. */
 export const inboxMessages = pgTable("inbox_messages", {
@@ -400,7 +431,13 @@ export const inboxMessages = pgTable("inbox_messages", {
   quoteId: integer("quote_id"),
   read: boolean("read").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+  },
+  (table) => [
+    index("inboxMessages_customer_id_idx").on(table.customerId),
+    index("inboxMessages_job_id_idx").on(table.jobId),
+    index("inboxMessages_read_idx").on(table.read),
+  ],
+);
 
 /** Registered customer accounts. */
 export const customers = pgTable("customers", {
@@ -439,64 +476,12 @@ export const walletTransactions = pgTable("wallet_transactions", {
   jobId: integer("job_id"),
   yocoCheckoutId: text("yoco_checkout_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-/** Provider wallet movements; amounts and balances are in ZAR cents. */
-export const providerWalletTransactions = pgTable("provider_wallet_transactions", {
-  id: serial("id").primaryKey(),
-  providerId: integer("provider_id").notNull().references(() => providers.id),
-  type: text("type").notNull(),
-  amountCents: integer("amount_cents").notNull(),
-  balanceAfterCents: integer("balance_after_cents").notNull().default(0),
-  description: text("description").notNull().default(""),
-  reference: text("reference").notNull(),
-  status: text("status").notNull().default("completed"),
-  jobId: integer("job_id").references(() => jobs.id),
-  yocoCheckoutId: text("yoco_checkout_id"),
-  yocoPaymentId: text("yoco_payment_id"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [
-  index("provider_wallet_transactions_provider_idx").on(table.providerId),
-  uniqueIndex("provider_wallet_transactions_reference_unique").on(table.reference),
-  uniqueIndex("provider_wallet_transactions_checkout_unique").on(table.yocoCheckoutId),
-]);
-
-/** Provider withdrawal requests, retained independently of wallet movements. */
-export const providerWithdrawals = pgTable("provider_withdrawals", {
-  id: serial("id").primaryKey(),
-  providerId: integer("provider_id").notNull().references(() => providers.id),
-  amountCents: integer("amount_cents").notNull(),
-  reference: text("reference").notNull(),
-  bankName: text("bank_name").notNull(),
-  accountHolder: text("account_holder").notNull(),
-  accountNumber: text("account_number").notNull(),
-  branchCode: text("branch_code").notNull().default(""),
-  accountType: text("account_type").notNull().default("cheque"),
-  status: text("status").notNull().default("requested"),
-  payoutReference: text("payout_reference"),
-  processedBy: text("processed_by"),
-  adminNotes: text("admin_notes").notNull().default(""),
-  processedAt: timestamp("processed_at", { withTimezone: true }),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [
-  index("provider_withdrawals_provider_status_idx").on(table.providerId, table.status),
-  uniqueIndex("provider_withdrawals_reference_unique").on(table.reference),
-]);
-
-/** Provider-scoped external event identifiers used for webhook deduplication. */
-export const webhookEvents = pgTable("webhook_events", {
-  id: serial("id").primaryKey(),
-  provider: text("provider").notNull(),
-  eventId: text("event_id").notNull(),
-  eventType: text("event_type").notNull(),
-  checkoutId: text("checkout_id"),
-  paymentId: text("payment_id"),
-  status: text("status").notNull().default("processed"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [
-  uniqueIndex("webhook_events_provider_event_unique").on(table.provider, table.eventId),
-  index("webhook_events_checkout_idx").on(table.checkoutId),
-]);
+  },
+  (table) => [
+    index("walletTransactions_customer_id_idx").on(table.customerId),
+    index("walletTransactions_reference_idx").on(table.reference),
+  ],
+);
 
 /** Admin users who can log into the operations dashboard. */
 export const adminUsers = pgTable("admin_users", {
@@ -520,7 +505,12 @@ export const auditLogs = pgTable("audit_logs", {
   target: text("target").notNull().default(""),
   detail: text("detail").notNull().default(""),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+  },
+  (table) => [
+    index("auditLogs_actor_idx").on(table.actor),
+    index("auditLogs_action_idx").on(table.action),
+  ],
+);
 
 /**
  * Founder-approved password reset/change codes for admin users.
@@ -602,8 +592,3 @@ export type WalletTransaction = typeof walletTransactions.$inferSelect;
 export type InboxMessage = typeof inboxMessages.$inferSelect;
 export type Withdrawal = typeof withdrawals.$inferSelect;
 export type EmailOutbox = typeof emailOutbox.$inferSelect;
-
-export type ProviderWalletTransaction = typeof providerWalletTransactions.$inferSelect;
-export type ProviderWithdrawal = typeof providerWithdrawals.$inferSelect;
-export type WebhookEvent = typeof webhookEvents.$inferSelect;
-
