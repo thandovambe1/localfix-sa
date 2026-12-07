@@ -135,19 +135,32 @@ export default async function AdminOverviewPage() {
             View all profiles →
           </Link>
         </div>
+        {/* Every card opens the Registered customers page so the stats are directly accessible */}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat
-            label="Registered profiles"
-            value={custStats?.totalCustomers ?? 0}
-            hint={`${custStats?.activeCustomers ?? 0} active`}
-          />
-          <Stat label="New (30 days)" value={custStats?.newThisMonth ?? 0} hint="Sign-ups this month" />
-          <Stat
-            label="Wallet float"
-            value={formatZARCompact(num(custStats?.walletFloatCents))}
-            hint="Customer money held"
-          />
-          <Stat label="Funded wallets" value={custStats?.fundedWallets ?? 0} hint="With a positive balance" />
+          <Link href="/admin/customers" className="card card-hover block p-5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Registered profiles</p>
+            <p className="mt-1.5 text-2xl font-extrabold text-navy-800">{custStats?.totalCustomers ?? 0}</p>
+            <p className="mt-1 text-xs text-slate-500">
+              {custStats?.activeCustomers ?? 0} active · open profiles →
+            </p>
+          </Link>
+          <Link href="/admin/customers" className="card card-hover block p-5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">New (30 days)</p>
+            <p className="mt-1.5 text-2xl font-extrabold text-navy-800">{custStats?.newThisMonth ?? 0}</p>
+            <p className="mt-1 text-xs text-slate-500">Sign-ups this month →</p>
+          </Link>
+          <Link href="/admin/customers" className="card card-hover block p-5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Wallet float</p>
+            <p className="mt-1.5 text-2xl font-extrabold text-navy-800">
+              {formatZARCompact(num(custStats?.walletFloatCents))}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">Customer money held →</p>
+          </Link>
+          <Link href="/admin/customers" className="card card-hover block p-5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Funded wallets</p>
+            <p className="mt-1.5 text-2xl font-extrabold text-navy-800">{custStats?.fundedWallets ?? 0}</p>
+            <p className="mt-1 text-xs text-slate-500">With a positive balance →</p>
+          </Link>
         </div>
       </section>
 
