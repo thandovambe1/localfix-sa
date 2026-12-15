@@ -9,8 +9,9 @@ import { formatZAR, formatZARCompact } from "@/lib/commission";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Registered customers", robots: { index: false } };
 
-export default async function AdminCustomersPage() {
-  const [stats, customers] = await Promise.all([getCustomerStats(), getCustomersDetailed()]);
+export default function LegacyCustomerPage() {
+  redirect("/admin/customers");
+}
 
   const totalJobs = customers.reduce((s, c) => s + c.jobCount, 0);
   const totalSpend = customers.reduce((s, c) => s + c.spentCents, 0);
