@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { Stat, StatusPill } from "@/components/ui";
 import { getCustomerStats, getCustomersDetailed } from "@/lib/queries";
