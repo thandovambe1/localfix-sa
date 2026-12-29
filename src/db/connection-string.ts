@@ -58,3 +58,20 @@ export function normalizeDatabaseUrl(rawUrl: string): string {
   // sslmode=verify-full (or any other explicit value) is passed through unchanged.
   return rawUrl;
 }
+
+/**
+ * Returns true when the URL asks for SCRAM channel binding (`channel_binding=require`
+ * or `prefer`). node-postgres does not read `channel_binding` from the URL, so the
+ * Pool must enable it explicitly via `enableChannelBinding`. This is an
+ * authentication setting, not an SSL setting, so it does not conflict with sslmode.
+ */
+export function wantsChannelBinding(rawUrl: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  const value = url.searchParams.get("channel_binding");
+  return value === "require" || value === "prefer";
+}

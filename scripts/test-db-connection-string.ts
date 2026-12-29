@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 // Loaded at runtime by file URL so Node's ESM resolver can use the .ts extension
 // (keeps tsconfig unchanged).
 const helperUrl = new URL("../src/db/connection-string.ts", import.meta.url);
-const { normalizeDatabaseUrl } = (await import(helperUrl.href)) as {
+const { normalizeDatabaseUrl, wantsChannelBinding } = (await import(helperUrl.href)) as {
   normalizeDatabaseUrl: (url: string) => string;
+  wantsChannelBinding: (url: string) => boolean;
 };
 
 
@@ -55,5 +56,14 @@ assert.equal(parsed.sslmode, "verify-full");
 assert.ok(parsed.ssl && typeof parsed.ssl === "object");
 await new Promise((r) => setImmediate(r));
 assert.equal(warnings.length, 0, `unexpected warnings: ${warnings.join(" | ")}`);
+
+// channel_binding=require (Neon default string) is kept and mirrored onto the Pool
+const cb = `${neon}?sslmode=require&channel_binding=require`;
+const cbOut = normalizeDatabaseUrl(cb);
+assert.equal(new URL(cbOut).searchParams.get("sslmode"), "verify-full");
+assert.equal(new URL(cbOut).searchParams.get("channel_binding"), "require");
+assert.equal(wantsChannelBinding(cb), true);
+assert.equal(wantsChannelBinding(neon), false);
+assert.equal(wantsChannelBinding(`${neon}?channel_binding=disable`), false);
 
 console.log("db connection-string tests: all passed");
