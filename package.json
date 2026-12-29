@@ -6,7 +6,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:db-connection": "node --experimental-strip-types scripts/test-db-connection-string.ts"
   },
   "dependencies": {
     "@types/nodemailer": "^8.0.1",
