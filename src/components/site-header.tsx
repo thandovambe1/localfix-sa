@@ -33,15 +33,6 @@ export default function SiteHeader() {
         scrolled ? "border-slate-200/80 bg-white/90 backdrop-blur-md" : "border-transparent bg-white"
       }`}
     >
-      <div className="christmas-garland" aria-hidden="true" />
-      <div
-        className="christmas-banner px-4 py-2 text-center text-[11px] font-bold uppercase leading-relaxed tracking-[0.14em] sm:text-xs"
-        role="note"
-      >
-        <span aria-hidden="true">🎄</span> Merry Christmas from LocalFix SA
-        <span className="hidden sm:inline"> · Safe, happy homes this festive season</span>
-        <span aria-hidden="true"> ✨</span>
-      </div>
       <div className="container-page flex h-16 items-center justify-between gap-4 md:h-[72px]">
         <BrandLogo size="md" showTagline={true} />
 
