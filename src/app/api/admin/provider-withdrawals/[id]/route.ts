@@ -4,7 +4,7 @@ import { auditLogs, providerWithdrawals } from "@/db/schema";
 import { canProcessPayouts, getAdminSession } from "@/lib/auth";
 import { formatZAR } from "@/lib/commission";
 import { ready } from "@/lib/queries";
-import { applyProviderWalletMovement, walletReference } from "@/lib/wallet";
+import { applyWalletMovement, walletReference } from "@/lib/wallet";
 
 export const dynamic = "force-dynamic";
 
