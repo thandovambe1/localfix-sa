@@ -5,7 +5,6 @@ import SiteHeader from "@/components/site-header";
 import SiteFooter from "@/components/site-footer";
 import BackButton from "@/components/back-button";
 import BackToTop from "@/components/back-to-top";
-import ChristmasAtmosphere from "@/components/christmas-atmosphere";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://localfix.co.za"),
@@ -51,7 +50,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           Skip to content
         </a>
         <SiteHeader />
-        <ChristmasAtmosphere />
         <BackButton />
         <main id="main">{children}</main>
         <SiteFooter />
