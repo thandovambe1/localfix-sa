@@ -7,10 +7,6 @@ const SLIDE_DURATION_MS = 5_000;
 
 const HERO_SLIDES = [
   {
-    src: "/images/hero-christmas.png",
-    alt: "LocalFix SA professional in a Santa hat outside a South African home decorated with Christmas lights",
-  },
-  {
     src: "/images/localfix-hero.png",
     alt: "Verified LocalFix SA professional ready to help at a modern South African home",
   },
