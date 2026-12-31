@@ -266,7 +266,7 @@ export default async function ProviderDashboard() {
         </div>
 
         <aside className="space-y-5">
-          <WalletPanel initialBalanceCents={provider.walletCents} accountLabel="Service provider" />
+          <WalletPanel initialBalanceCents={0} accountLabel="Service provider" />
 
           <div className="card p-5">
             <h3 className="text-sm font-bold text-navy-800">Calendar</h3>
