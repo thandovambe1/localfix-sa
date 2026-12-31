@@ -1,5 +1,5 @@
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Pool, type PoolConfig } from "pg";
 import { normalizeDatabaseUrl, wantsChannelBinding } from "./connection-string";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -17,12 +17,14 @@ const globalForDb = globalThis as typeof globalThis & {
 // a single source of truth and no conflicting configuration.
 // channel_binding from the URL is mirrored onto the Pool, because node-postgres
 // ignores it in the connection string.
-export const pool =
-  globalForDb.__arenaNextJsPostgresqlPool ??
-  new Pool({
-    connectionString: normalizeDatabaseUrl(databaseUrl),
-    enableChannelBinding: wantsChannelBinding(databaseUrl),
-  });
+// `enableChannelBinding` is read by pg at runtime but is not declared in
+// @types/pg, so the config is typed with it explicitly.
+const poolConfig: PoolConfig & { enableChannelBinding?: boolean } = {
+  connectionString: normalizeDatabaseUrl(databaseUrl),
+  enableChannelBinding: wantsChannelBinding(databaseUrl),
+};
+
+export const pool = globalForDb.__arenaNextJsPostgresqlPool ?? new Pool(poolConfig);
 
 if (process.env.NODE_ENV !== "production") {
   globalForDb.__arenaNextJsPostgresqlPool = pool;
